@@ -102,7 +102,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _print_progress(stage: str, current: int, total: int) -> None:
-    if stage == "capturing":
+    if stage == "fetching":
+        sys.stderr.write(f"\rFetching document assets: {current}/{total}")
+        if current >= total:
+            sys.stderr.write("\n")
+        sys.stderr.flush()
+    elif stage == "capturing":
         sys.stderr.write(f"\rCapturing pages: {current}/{total}")
         if current >= total:
             sys.stderr.write("\n")

@@ -245,8 +245,9 @@
         })();
     }
 
-    function unblurImages() {
-        document.querySelectorAll('.pf img').forEach(function (img) {
+    function unblurImages(root) {
+        const scope = root || document;
+        scope.querySelectorAll(root ? 'img' : '.pf img').forEach(function (img) {
             if (img.dataset.shUnblurred) return;
             const curSrc = img.getAttribute('src');
             const clearSrc = deblurUrl(curSrc);
@@ -269,8 +270,9 @@
         });
     }
 
-    function removeBlur() {
-        document.querySelectorAll('.pf').forEach(function (pf) {
+    function removeBlur(targetPf) {
+        const pfs = targetPf ? [targetPf] : Array.from(document.querySelectorAll('.pf'));
+        pfs.forEach(function (pf) {
             pf.style.filter = 'none';
             pf.style.webkitFilter = 'none';
             pf.style.opacity = '1';
@@ -282,7 +284,8 @@
             stripBlurClasses(pf);
         });
 
-        document.querySelectorAll('.page-content').forEach(function (page) {
+        const scope = targetPf || document;
+        scope.querySelectorAll('.page-content').forEach(function (page) {
             page.style.filter = 'none';
             page.style.webkitFilter = 'none';
             page.style.opacity = '1';
@@ -333,26 +336,29 @@
             }
         });
 
-        document.querySelectorAll('[class*="blurred-image-wrapper"], [class*="BlurredImage"], [class*="blurred-page"]').forEach(function (el) {
+        scope.querySelectorAll('[class*="blurred-image-wrapper"], [class*="BlurredImage"], [class*="blurred-page"]').forEach(function (el) {
             el.style.filter = 'none';
             el.style.opacity = '1';
             el.style.visibility = 'visible';
             stripBlurClasses(el);
         });
 
-        document.querySelectorAll('.blurred-container').forEach(function (el) {
-            el.classList.remove('blurred-container');
-        });
+        if (!targetPf) {
+            document.querySelectorAll('.blurred-container').forEach(function (el) {
+                el.classList.remove('blurred-container');
+            });
 
-        document.querySelectorAll('#modal-overlay, [class*="PremiumOverlay"], [class*="premium-overlay"]').forEach(function (el) {
-            el.style.display = 'none';
-        });
+            document.querySelectorAll('#modal-overlay, [class*="PremiumOverlay"], [class*="premium-overlay"]').forEach(function (el) {
+                el.style.display = 'none';
+            });
+        }
 
-        unblurImages();
+        unblurImages(targetPf);
     }
 
-    function patchReactBlurState() {
-        document.querySelectorAll('.pf').forEach(function (pf) {
+    function patchReactBlurState(targetPf) {
+        const pfs = targetPf ? [targetPf] : Array.from(document.querySelectorAll('.pf'));
+        pfs.forEach(function (pf) {
             try {
                 const fiberKey = Object.keys(pf).find(function (k) {
                     return k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance');
@@ -802,8 +808,8 @@
         const maxWait = timeoutMs || 4500;
 
         try { pf.scrollIntoView({ behavior: 'instant', block: 'center' }); } catch (e) { /* detached */ }
-        removeBlur();
-        patchReactBlurState();
+        removeBlur(pf);
+        patchReactBlurState(pf);
         ensureAllPagesLoaded(index);
 
         let lastLen = -1;
@@ -812,7 +818,7 @@
         const start = Date.now();
 
         while (true) {
-            removeBlur();
+            removeBlur(pf);
             ensureAllPagesLoaded(index);
             const len = pf.innerHTML.length;
             if (pageRendered(pf, gated)) {

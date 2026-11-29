@@ -1,16 +1,16 @@
 # StuDL
 
-Python CLI port of the **StudocuHack** downloader using [`zendriver`](https://github.com/cdpdriver/zendriver) and Chrome DevTools Protocol (`Page.printToPDF`).
+Python CLI for downloading Studocu documents as PDF using [`zendriver`](https://github.com/cdpdriver/zendriver), direct CDN asset reconstruction, and Chrome DevTools Protocol (`Page.printToPDF`).
 
 ## How it works
 
-1. Launches Chrome/Chromium via `zendriver` and navigates to the Studocu document URL (clearing cookies and opening a fresh tab if Studocu returns an `Access Blocked` page).
+1. Launches Chrome/Chromium/Edge via `zendriver` and navigates to the Studocu document URL (clearing cookies and opening a fresh tab if Studocu returns an `Access Blocked` page).
 2. Reads the pristine `#__NEXT_DATA__` `documentAccess` model to classify every page:
    - **Free / unlocked pages**: recovers the full `.page` text layer and `bg{hex}.png` figure layer (or clear raster on scanned documents).
    - **Premium-locked pages** (pages omitted from `signedQueryParams.pages`): preserves Studocu's blurred preview and labels them cleanly (`Page N is premium-locked...`).
-3. Patches `#__NEXT_DATA__` and React fiber props (`isBlurred`, `hasBlurredImage`) and injects blur-removal / cleanup CSS.
-4. Scrolls through each `.pf` page sequentially, waits for lazy content to render and stabilize, and clones each page.
-5. Reassembles the cloned pages into an isolated `#sh-dl-overlay` `.p2hv` container, embeds CDN images as `data:` URIs (with a Python fallback if browser `fetch` fails), waits for `@font-face` fonts and images, emits per-page `@page` CSS size rules, and prints directly to a multi-page PDF via `tab.print_to_pdf(..., print_background=True, prefer_css_page_size=True)`.
+3. **Direct reconstruction (fast path)**: concurrently fetches the skeleton HTML, document CSS, unlocked `.page` fragments, images, and referenced `@font-face` fonts directly from Studocu's signed CDN URLs in Python (`assembler.py`), then serves the sanitized isolated bundle over an ephemeral local `127.0.0.1` HTTP/1.1 server (`LocalAssetServer`) for printing.
+4. **Live DOM capture (fallback path)**: if a document does not expose directly addressable skeleton/CSS assets, injects `assets/bridge.js` + `assets/style.css`, patches `#__NEXT_DATA__` and React fiber props (`isBlurred`, `hasBlurredImage`), captures `.pf` pages, embeds CDN images, and builds an isolated `#sh-dl-overlay` container.
+5. Waits for `@font-face` fonts and images, emits per-page `@page` CSS size rules, and prints directly to a multi-page PDF via `tab.print_to_pdf(..., print_background=True, prefer_css_page_size=True)`.
 
 ## Installation
 
