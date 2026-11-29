@@ -67,7 +67,10 @@ _INLINE_STYLE_HIDE_RE = re.compile(
     re.IGNORECASE,
 )
 _SVG_CONTAINER_TAGS = frozenset({"svg"})
-_HAS_TEXT_SPAN_RE = re.compile(r"<span\b", re.IGNORECASE)
+_HAS_TEXT_NODE_RE = re.compile(
+    r"<span\b|class\s*=\s*[\"'][^\"']*\bt\b|font-family\s*:",
+    re.IGNORECASE,
+)
 
 _PRINT_BASE_CSS = """
 html, body {
@@ -181,13 +184,20 @@ class DocumentAccess:
     has_blurred_pages: bool
     page_count: int
     title: str
+    global_params: str = ""
+    has_page_list: bool = False
+
+    @property
+    def uses_global_pages(self) -> bool:
+        """Whether unlocked ``.page`` fragments are signed via wildcard ``global`` policy."""
+        return bool(self.global_params) and not self.has_page_list and not self.has_blurred_pages
 
     @property
     def supports_direct_assembly(self) -> bool:
         """Whether HTML/CSS skeleton or page assets are directly addressable."""
         if self.html_params and self.css_params and self.page_count > 0:
             return True
-        if self.has_text_layer and self.page_params and self.css_params:
+        if self.has_text_layer and (self.page_params or self.uses_global_pages) and self.css_params:
             return True
         return False
 
@@ -203,6 +213,8 @@ class DocumentAccess:
 
     def page_url(self, page_num: int) -> str:
         param = self.page_params.get(page_num, "")
+        if not param and self.uses_global_pages:
+            param = self.global_params
         if not param:
             return ""
         return f"{self.base_url}{self.object_key}{page_num}.page{param}"
@@ -271,9 +283,12 @@ def parse_document_access(
         base_url = f"{_DEFAULT_DOC_ASSETS}{object_key}/html/"
 
     raw_pages = sp.get("pages")
-    has_text_layer = isinstance(raw_pages, list)
+    has_page_list = isinstance(raw_pages, list)
+    global_params = _pick_param(sp, "global")
+    has_blurred_pages = bool(da.get("hasBlurredPages"))
+    has_text_layer = has_page_list or (bool(global_params) and not has_blurred_pages)
     page_params: dict[int, str] = {}
-    if has_text_layer:
+    if has_page_list:
         for entry in raw_pages:
             if not isinstance(entry, dict):
                 continue
@@ -302,9 +317,11 @@ def parse_document_access(
         blurred_params=_pick_param(sp, "blurredPage", "global"),
         page_params=page_params,
         has_text_layer=has_text_layer,
-        has_blurred_pages=bool(da.get("hasBlurredPages")),
+        has_blurred_pages=has_blurred_pages,
         page_count=resolved_count,
         title=title.strip() or "document",
+        global_params=global_params,
+        has_page_list=has_page_list,
     )
 
 
@@ -314,7 +331,7 @@ def classify_pages(
 ) -> tuple[list[int], list[int]]:
     """Return ``(recovered_pages, gated_pages)`` 1-based page lists."""
     all_pages = list(range(1, total_pages + 1))
-    if access is None or not access.has_text_layer:
+    if access is None or not access.has_text_layer or access.uses_global_pages:
         return all_pages, []
     recovered = [n for n in all_pages if n in access.page_params]
     gated = [n for n in all_pages if n not in access.page_params]
@@ -791,7 +808,7 @@ def assemble_direct_document(
             return route
 
         sanitized_fragments: dict[int, str] = {}
-        has_any_text_spans = False
+        has_any_text_nodes = False
         for skel in skeletons:
             n = skel.page_num
             if n in recovered_set:
@@ -807,8 +824,8 @@ def assemble_direct_document(
                         access.bg_params,
                         _register_image,
                     )
-                    if _HAS_TEXT_SPAN_RE.search(frag):
-                        has_any_text_spans = True
+                    if _HAS_TEXT_NODE_RE.search(frag):
+                        has_any_text_nodes = True
                     sanitized_fragments[n] = frag
                 else:
                     bg = access.bg_url(n)
@@ -819,15 +836,15 @@ def assemble_direct_document(
                 sanitized_fragments[n] = img_tag + _gated_note_html(n)
 
         used_families = collect_used_font_families(css_text, list(sanitized_fragments.values()))
-        # If there are no text spans at all (e.g. image-only document), download 0 fonts.
-        # Only fall back to all fonts when text spans exist but class mapping failed.
+        # If there are no text nodes at all (e.g. image-only document), download 0 fonts.
+        # Only fall back to all fonts when text nodes exist but class mapping failed.
         font_filter: set[str] | None
-        if not has_any_text_spans:
-            font_filter = set()
-        elif used_families:
+        if used_families:
             font_filter = used_families
-        else:
+        elif has_any_text_nodes:
             font_filter = None
+        else:
+            font_filter = set()
 
         rewritten_css, font_url_to_route = rewrite_css_fonts(css_text, css_url, font_filter)
 
