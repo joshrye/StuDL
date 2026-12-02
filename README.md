@@ -38,3 +38,8 @@ Options:
 - `--retries`: Retries with cookie reset on `Access Blocked` pages (default: `2`).
 - `--keep-open`: Keep the browser open after printing (for debugging).
 - `-v`, `--verbose`: Debug logging.
+
+## Acknowledgments
+
+This project is based on [StudocuHack](https://github.com/danieltyukov/studocuhack),
+which explores Studocu document handling and PDF export.
